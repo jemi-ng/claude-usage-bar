@@ -26,7 +26,7 @@ It's a native SwiftUI app with no third-party dependencies, and the app is under
 
 ## Requirements
 
-| | |
+| Requirement | Details |
 |---|---|
 | macOS | 14 Sonoma or newer. Tested on Apple Silicon; Intel should work but is untested |
 | Build tools | Xcode **or** just the Command Line Tools (`xcode-select --install`) |
