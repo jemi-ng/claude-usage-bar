@@ -1,0 +1,325 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+func usageColor(_ pct: Double) -> Color {
+    pct >= 90 ? .red : pct >= 75 ? .orange : .green
+}
+
+// MARK: - Menu bar
+
+struct MenuBarLabel: View {
+    @ObservedObject var store: UsageStore
+
+    var body: some View {
+        let pct = store.headlinePercent
+        HStack(spacing: 4) {
+            Image(nsImage: gaugeImage(pct))
+            Text(pct.map { "\(Int($0.rounded()))%" } ?? "–")
+                + Text(store.problem != nil && pct != nil ? " ⚠︎" : "")
+        }
+    }
+
+    private func gaugeImage(_ pct: Double?) -> NSImage {
+        let color: NSColor = pct.map { $0 >= 90 ? .systemRed : $0 >= 75 ? .systemOrange : .systemGreen } ?? .systemGray
+        let img = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in
+            let lw: CGFloat = 2.4
+            let rect = r.insetBy(dx: lw / 2 + 0.6, dy: lw / 2 + 0.6)
+            let track = NSBezierPath(ovalIn: rect)
+            track.lineWidth = lw
+            NSColor.gray.withAlphaComponent(0.45).setStroke()
+            track.stroke()
+            if let pct {
+                let frac = max(0.03, min(1, pct / 100))
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: NSPoint(x: r.midX, y: r.midY), radius: rect.width / 2,
+                              startAngle: 90, endAngle: 90 - 360 * frac, clockwise: true)
+                arc.lineWidth = lw
+                arc.lineCapStyle = .round
+                color.setStroke()
+                arc.stroke()
+            }
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+}
+
+// MARK: - Popover
+
+struct PopoverView: View {
+    @EnvironmentObject var store: UsageStore
+    @StateObject private var ui = PopoverUIState()
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                if store.needsLogin || store.waitingForLogin {
+                    LoginCard().padding(.top, 10)
+                } else if let p = store.problem {
+                    Text(p)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 8)
+                }
+                session.padding(.top, 12)
+                Divider().padding(.vertical, 12)
+                weekly
+                Divider().padding(.vertical, 12)
+                TrendView(days: store.trend)
+                Divider().padding(.vertical, 12)
+                ModelsView()
+                if ui.showSettings {
+                    Divider().padding(.vertical, 12)
+                    SettingsView()
+                }
+                Divider().padding(.vertical, 10)
+                footer
+            }
+            .padding(16)
+            .frame(width: 320)
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Claude usage").font(.system(size: 14, weight: .semibold))
+            Spacer()
+            Group {
+                if store.isLoading {
+                    Text("Updating…")
+                } else if let s = store.snapshot {
+                    Text([store.plan, "updated \(Dates.time(s.fetchedAt))"].compactMap { $0 }.joined(separator: " · "))
+                }
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private var session: some View {
+        let s = store.snapshot?.session
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Current session · 5h").font(.system(size: 11)).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline) {
+                Text(s.map { "\(Int($0.percent.rounded()))%" } ?? "–")
+                    .font(.system(size: 28, weight: .medium))
+                    .monospacedDigit()
+                Spacer()
+                if let r = s?.resetsAt {
+                    Text("resets in \(Dates.countdown(to: r))").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            UsageBar(percent: s?.percent ?? 0, height: 6)
+        }
+    }
+
+    private var weekly: some View {
+        let w = store.snapshot?.weekly
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("Weekly · all models").font(.system(size: 12))
+                Spacer()
+                Text([w.map { "\(Int($0.percent.rounded()))%" },
+                      w?.resetsAt.map { "resets \(Dates.weekdayTime($0))" }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            UsageBar(percent: w?.percent ?? 0, height: 4)
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button { store.refreshOrLogin() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                .help(store.needsLogin ? "Log in to Claude Code, then refresh" : "Refresh now")
+            Spacer()
+            Button { ui.showSettings.toggle() } label: { Label("Alerts", systemImage: "bell") }
+            Spacer()
+            Button {
+                NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!)
+            } label: { Label("Usage page", systemImage: "arrow.up.right.square") }
+            Spacer()
+            Button("Quit") { NSApp.terminate(nil) }
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// Shown when there's no working Claude Code login.
+struct LoginCard: View {
+    @EnvironmentObject var store: UsageStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if store.waitingForLogin {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for you to log in…").font(.system(size: 12, weight: .medium))
+                }
+                Text("Finish in the Terminal window that just opened. Once Claude Code is ready, type /exit. This updates by itself.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Open Terminal again") { store.reopenLoginTerminal() }
+                    Button("Cancel") { store.cancelLogin() }
+                }
+                .controlSize(.small)
+            } else {
+                Text(store.problem ?? "You need to log in to Claude Code.")
+                    .font(.system(size: 12, weight: .medium))
+                Text("Log in once and the numbers will refresh by themselves.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { store.startLogin() } label: { Label("Log in", systemImage: "person.crop.circle.badge.checkmark") }
+                    .controlSize(.small)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.12)))
+    }
+}
+
+struct UsageBar: View {
+    let percent: Double
+    let height: CGFloat
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.1))
+                Capsule().fill(usageColor(percent))
+                    .frame(width: max(height / 2, g.size.width * min(1, percent / 100)))
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+struct TrendView: View {
+    let days: [DayBar]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Session usage trend").font(.system(size: 12))
+                Spacer()
+                Text("highest % each day").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(days) { d in
+                    VStack(spacing: 3) {
+                        Text(d.peak.map { "\(Int($0.rounded()))%" } ?? " ")
+                            .font(.system(size: 9)).monospacedDigit()
+                            .foregroundStyle(d.isToday ? .primary : .secondary)
+                        ZStack(alignment: .bottom) {
+                            RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.06))
+                            if let p = d.peak {
+                                GeometryReader { g in
+                                    VStack {
+                                        Spacer(minLength: 0)
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .fill(d.isToday ? Color.accentColor : usageColor(p).opacity(0.75))
+                                            .frame(height: max(3, g.size.height * min(1, p / 100)))
+                                    }
+                                }
+                            }
+                        }
+                        .frame(height: 40)
+                        .help(d.peak.map { "Highest that day: \(Int($0.rounded()))%" } ?? "No readings")
+                        Text(d.label).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            if days.allSatisfy({ $0.peak == nil || $0.isToday }) {
+                Text("Fills in as the app records readings.").font(.system(size: 10)).foregroundStyle(.tertiary)
+            }
+        }
+    }
+}
+
+struct ModelsView: View {
+    @EnvironmentObject var store: UsageStore
+    private let palette: [Color] = [.accentColor, .secondary, Color.primary.opacity(0.25), .purple, .teal]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("By model · tokens").font(.system(size: 12))
+                Spacer()
+                Picker("", selection: $store.modelRange) {
+                    ForEach(ModelRange.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 110)
+                .controlSize(.small)
+            }
+            if store.models.isEmpty {
+                Text("No Claude Code activity in this period.").font(.system(size: 11)).foregroundStyle(.secondary)
+            } else {
+                GeometryReader { g in
+                    HStack(spacing: 2) {
+                        ForEach(Array(store.models.enumerated()), id: \.element.id) { i, m in
+                            Rectangle().fill(palette[i % palette.count])
+                                .frame(width: max(2, (g.size.width - CGFloat(store.models.count - 1) * 2) * m.fraction))
+                        }
+                    }
+                }
+                .frame(height: 6)
+                .clipShape(Capsule())
+                ForEach(Array(store.models.enumerated()), id: \.element.id) { i, m in
+                    HStack {
+                        RoundedRectangle(cornerRadius: 2).fill(palette[i % palette.count]).frame(width: 8, height: 8)
+                        Text(m.name).font(.system(size: 11))
+                        Spacer()
+                        Text("\(Format.tokens(m.tokens)) · \(Int((m.fraction * 100).rounded()))%")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+            }
+            Text("Claude Code on this Mac · excludes cached re-reads")
+                .font(.system(size: 10)).foregroundStyle(.tertiary)
+        }
+    }
+}
+
+struct SettingsView: View {
+    @AppStorage(Prefs.alert80) private var alert80 = true
+    @AppStorage(Prefs.alert95) private var alert95 = true
+    @AppStorage(Prefs.alertReset) private var alertReset = true
+    @StateObject private var ui = PopoverUIState()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Alert at 80%", isOn: $alert80)
+            Toggle("Alert at 95%", isOn: $alert95)
+            Toggle("Alert when a busy 5-hour window resets", isOn: $alertReset)
+                .help("Only for windows where you used \(Int(busyWindowPercent))% or more")
+            Toggle("Open at login", isOn: $ui.openAtLogin)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .font(.system(size: 11))
+    }
+}
+
+/// Plain ObservableObject instead of @State: the Command Line Tools ship without SwiftUI's macro plugin.
+final class PopoverUIState: ObservableObject {
+    @Published var showSettings = false
+    @Published var openAtLogin = SMAppService.mainApp.status == .enabled {
+        didSet {
+            guard openAtLogin != oldValue else { return }
+            if openAtLogin { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+            let actual = SMAppService.mainApp.status == .enabled
+            if actual != openAtLogin { openAtLogin = actual }
+        }
+    }
+}
