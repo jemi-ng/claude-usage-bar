@@ -1,0 +1,10 @@
+# Build output (contains machine-specific paths)
+.build/
+build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+
+# macOS
+.DS_Store
