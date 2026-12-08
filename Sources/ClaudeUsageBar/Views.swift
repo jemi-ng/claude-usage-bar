@@ -131,7 +131,13 @@ struct PopoverView: View {
             }
             .padding(16)
             .frame(width: 320)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { g in
+                Color.clear.preference(key: ContentSizeKey.self, value: g.size)
+            })
         }
+        .onPreferenceChange(ContentSizeKey.self) { ui.contentSize = $0 }
+        .background(WindowFitter(size: ui.contentSize))
     }
 
     private var header: some View {
@@ -368,9 +374,36 @@ struct SettingsView: View {
     }
 }
 
+private struct ContentSizeKey: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+/// SwiftUI's menu bar window grows when its content grows (e.g. the login card appears) but never
+/// shrinks back, leaving empty space. This resizes the window to the content, keeping its top edge.
+private struct WindowFitter: NSViewRepresentable {
+    let size: CGSize
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let size = self.size
+        DispatchQueue.main.async {
+            guard let window = view.window, size.width > 0, size.height > 0 else { return }
+            let current = window.contentRect(forFrameRect: window.frame).size
+            guard abs(current.height - size.height) > 0.5 || abs(current.width - size.width) > 0.5 else { return }
+            var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+            frame.origin.x = window.frame.minX
+            frame.origin.y = window.frame.maxY - frame.height
+            window.setFrame(frame, display: true)
+        }
+    }
+}
+
 /// Plain ObservableObject instead of @State: the Command Line Tools ship without SwiftUI's macro plugin.
 final class PopoverUIState: ObservableObject {
     @Published var showSettings = false
+    @Published var contentSize: CGSize = .zero
     @Published var openAtLogin = SMAppService.mainApp.status == .enabled {
         didSet {
             guard openAtLogin != oldValue else { return }
