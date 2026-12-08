@@ -10,39 +10,89 @@ func usageColor(_ pct: Double) -> Color {
 
 struct MenuBarLabel: View {
     @ObservedObject var store: UsageStore
+    @AppStorage(Prefs.menuBarShows) private var shows = MenuBarShows.session
 
     var body: some View {
-        let pct = store.headlinePercent
-        HStack(spacing: 4) {
-            Image(nsImage: gaugeImage(pct))
-            Text(pct.map { "\(Int($0.rounded()))%" } ?? "–")
-                + Text(store.problem != nil && pct != nil ? " ⚠︎" : "")
+        let values = store.menuBarPercents(shows)
+        let warn = store.problem != nil && values.contains { $0 != nil } ? " ⚠︎" : ""
+        if values.count == 1 {
+            HStack(spacing: 4) {
+                Image(nsImage: Self.ringImage(values[0]))
+                Text(Self.percentText(values[0]) + warn)
+            }
+        } else {
+            // The menu bar only draws one image and one text, so "◔ 42% · ◔ 18%" is drawn as one image.
+            HStack(spacing: 0) {
+                Image(nsImage: Self.pairedImage(values))
+                if !warn.isEmpty { Text(warn) }
+            }
         }
     }
 
-    private func gaugeImage(_ pct: Double?) -> NSImage {
-        let color: NSColor = pct.map { $0 >= 90 ? .systemRed : $0 >= 75 ? .systemOrange : .systemGreen } ?? .systemGray
+    private static func percentText(_ v: Double?) -> String {
+        v.map { "\(Int($0.rounded()))%" } ?? "–"
+    }
+
+    private static func ringImage(_ pct: Double?) -> NSImage {
         let img = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in
-            let lw: CGFloat = 2.4
-            let rect = r.insetBy(dx: lw / 2 + 0.6, dy: lw / 2 + 0.6)
-            let track = NSBezierPath(ovalIn: rect)
-            track.lineWidth = lw
-            NSColor.gray.withAlphaComponent(0.45).setStroke()
-            track.stroke()
-            if let pct {
-                let frac = max(0.03, min(1, pct / 100))
-                let arc = NSBezierPath()
-                arc.appendArc(withCenter: NSPoint(x: r.midX, y: r.midY), radius: rect.width / 2,
-                              startAngle: 90, endAngle: 90 - 360 * frac, clockwise: true)
-                arc.lineWidth = lw
-                arc.lineCapStyle = .round
-                color.setStroke()
-                arc.stroke()
+            drawRing(pct, in: r)
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+
+    /// Ring + % for each value, joined by " · ". Text uses the menu bar's own label color.
+    private static func pairedImage(_ values: [Double?]) -> NSImage {
+        let ring: CGFloat = 16, height: CGFloat = 18, ringGap: CGFloat = 4
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.menuBarFont(ofSize: 0)]
+        let parts = values.map { NSAttributedString(string: percentText($0), attributes: attrs) }
+        let sep = NSAttributedString(string: " · ", attributes: attrs)
+        let width = parts.reduce(0) { $0 + ring + ringGap + ceil($1.size().width) }
+            + CGFloat(parts.count - 1) * ceil(sep.size().width)
+        let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            let colored: (NSAttributedString) -> NSAttributedString = {
+                let m = NSMutableAttributedString(attributedString: $0)
+                m.addAttribute(.foregroundColor, value: NSColor.labelColor, range: NSRange(location: 0, length: m.length))
+                return m
+            }
+            var x: CGFloat = 0
+            for (i, part) in parts.enumerated() {
+                if i > 0 {
+                    let s = colored(sep)
+                    s.draw(at: NSPoint(x: x, y: (height - s.size().height) / 2))
+                    x += ceil(sep.size().width)
+                }
+                drawRing(values[i], in: NSRect(x: x, y: (height - ring) / 2, width: ring, height: ring))
+                x += ring + ringGap
+                let t = colored(part)
+                t.draw(at: NSPoint(x: x, y: (height - t.size().height) / 2))
+                x += ceil(part.size().width)
             }
             return true
         }
         img.isTemplate = false
         return img
+    }
+
+    private static func drawRing(_ pct: Double?, in r: NSRect) {
+        let color: NSColor = pct.map { $0 >= 90 ? .systemRed : $0 >= 75 ? .systemOrange : .systemGreen } ?? .systemGray
+        let lw: CGFloat = 2.4
+        let rect = r.insetBy(dx: lw / 2 + 0.6, dy: lw / 2 + 0.6)
+        let track = NSBezierPath(ovalIn: rect)
+        track.lineWidth = lw
+        NSColor.gray.withAlphaComponent(0.45).setStroke()
+        track.stroke()
+        if let pct {
+            let frac = max(0.03, min(1, pct / 100))
+            let arc = NSBezierPath()
+            arc.appendArc(withCenter: NSPoint(x: r.midX, y: r.midY), radius: rect.width / 2,
+                          startAngle: 90, endAngle: 90 - 360 * frac, clockwise: true)
+            arc.lineWidth = lw
+            arc.lineCapStyle = .round
+            color.setStroke()
+            arc.stroke()
+        }
     }
 }
 
@@ -137,7 +187,7 @@ struct PopoverView: View {
             Button { store.refreshOrLogin() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 .help(store.needsLogin ? "Log in to Claude Code, then refresh" : "Refresh now")
             Spacer()
-            Button { ui.showSettings.toggle() } label: { Label("Alerts", systemImage: "bell") }
+            Button { ui.showSettings.toggle() } label: { Label("Settings", systemImage: "gearshape") }
             Spacer()
             Button {
                 NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!)
@@ -295,10 +345,17 @@ struct SettingsView: View {
     @AppStorage(Prefs.alert80) private var alert80 = true
     @AppStorage(Prefs.alert95) private var alert95 = true
     @AppStorage(Prefs.alertReset) private var alertReset = true
+    @AppStorage(Prefs.menuBarShows) private var menuBarShows = MenuBarShows.session
     @StateObject private var ui = PopoverUIState()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            Picker("Menu bar shows", selection: $menuBarShows) {
+                ForEach(MenuBarShows.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .fixedSize()
             Toggle("Alert at 80%", isOn: $alert80)
             Toggle("Alert at 95%", isOn: $alert95)
             Toggle("Alert when a busy 5-hour window resets", isOn: $alertReset)

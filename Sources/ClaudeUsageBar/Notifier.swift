@@ -7,9 +7,25 @@ enum Prefs {
     static let alertReset = "alertReset"
     static let sentAlerts = "sentAlerts"
     static let loginSetupDone = "loginSetupDone"
+    static let menuBarShows = "menuBarShows"
 
     static func registerDefaults() {
-        UserDefaults.standard.register(defaults: [alert80: true, alert95: true, alertReset: true])
+        UserDefaults.standard.register(defaults: [alert80: true, alert95: true, alertReset: true,
+                                                  menuBarShows: MenuBarShows.session.rawValue])
+    }
+}
+
+/// Which limit the menu bar shows.
+enum MenuBarShows: String, CaseIterable, Identifiable {
+    case session, weekly, both, higher
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .session: return "Current session"
+        case .weekly: return "Weekly"
+        case .both: return "Both (session, then weekly)"
+        case .higher: return "Whichever is higher"
+        }
     }
 }
 
