@@ -11,8 +11,8 @@ claude.ai → Settings → Usage, without opening a browser.
 > Unofficial tool, not affiliated with Anthropic. Personal project, tested on one Mac (Apple
 > Silicon, Claude Pro).
 
-- **Menu bar:** a ring gauge and the higher of your session and weekly percentages. It turns
-  green, then orange at 75%, then red at 90%.
+- **Menu bar:** a ring gauge and your current session %. It turns green, then orange at 75%,
+  then red at 90%. In **Settings** you can show the weekly %, both, or whichever is higher.
 - **Popover:** your current session % with a reset countdown, the weekly %, a 7-day trend
   (the highest session % each day), and token use by model from Claude Code on this Mac.
 - **Alerts:** a notification at 80% and 95% of either limit, and one when a 5-hour window you
@@ -53,7 +53,7 @@ The first time it runs:
 1. **Notifications:** macOS asks whether the app may send notifications. Click **Allow** if
    you want the 80% and 95% alerts.
 2. **Open at login:** the app adds itself to your login items. You can switch this off in the
-   popover under **Alerts → Open at login**, or in System Settings → General → Login Items.
+   popover under **Settings → Open at login**, or in System Settings → General → Login Items.
 3. **Not logged in?** Click the ring, then **Log in**. Terminal opens and runs `claude`.
    Follow its steps, type `/exit` when Claude Code is ready, and the numbers appear.
 

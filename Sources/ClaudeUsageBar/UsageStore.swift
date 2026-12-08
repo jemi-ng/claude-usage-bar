@@ -49,10 +49,15 @@ final class UsageStore: ObservableObject {
         refresh()
     }
 
-    /// The % shown in the menu bar: the session, or the weekly limit when that's higher.
-    var headlinePercent: Double? {
-        let values = [snapshot?.session?.percent, snapshot?.weekly?.percent].compactMap { $0 }
-        return values.max()
+    /// The % values the menu bar shows for the chosen setting (two for "both").
+    func menuBarPercents(_ shows: MenuBarShows) -> [Double?] {
+        let s = snapshot?.session?.percent, w = snapshot?.weekly?.percent
+        switch shows {
+        case .session: return [s]
+        case .weekly: return [w]
+        case .both: return [s, w]
+        case .higher: return [[s, w].compactMap { $0 }.max()]
+        }
     }
 
     /// What the Refresh button does: refresh when logged in, otherwise start the login and refresh after it.
