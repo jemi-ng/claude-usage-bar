@@ -132,12 +132,8 @@ struct PopoverView: View {
             .padding(16)
             .frame(width: 320)
             .fixedSize(horizontal: false, vertical: true)
-            .background(GeometryReader { g in
-                Color.clear.preference(key: ContentSizeKey.self, value: g.size)
-            })
+            .background(WindowFitter())
         }
-        .onPreferenceChange(ContentSizeKey.self) { ui.contentSize = $0 }
-        .background(WindowFitter(size: ui.contentSize))
     }
 
     private var header: some View {
@@ -374,22 +370,49 @@ struct SettingsView: View {
     }
 }
 
-private struct ContentSizeKey: PreferenceKey {
-    static var defaultValue: CGSize = .zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
-}
-
-/// SwiftUI's menu bar window grows when its content grows (e.g. the login card appears) but never
-/// shrinks back, leaving empty space. This resizes the window to the content, keeping its top edge.
+/// SwiftUI's menu bar window grows when its content grows (e.g. the login card or Settings appear)
+/// but never shrinks back, and restores that stale size each time the popover reopens. This view sits
+/// behind the popover content, so its own size is the content size: whenever that changes, or the
+/// window is shown or resized, the window is fitted back to it, keeping its top edge under the menu bar.
 private struct WindowFitter: NSViewRepresentable {
-    let size: CGSize
+    func makeNSView(context: Context) -> FittingView { FittingView() }
+    func updateNSView(_ view: FittingView, context: Context) { view.scheduleFit() }
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    final class FittingView: NSView {
+        private var observers: [NSObjectProtocol] = []
 
-    func updateNSView(_ view: NSView, context: Context) {
-        let size = self.size
-        DispatchQueue.main.async {
-            guard let window = view.window, size.width > 0, size.height > 0 else { return }
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            scheduleFit()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            let names: [Notification.Name] = [
+                NSWindow.didResizeNotification,
+                NSWindow.didBecomeKeyNotification,
+                NSWindow.didChangeOcclusionStateNotification,
+            ]
+            observers = names.map { name in
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    self?.scheduleFit()
+                }
+            }
+            scheduleFit()
+        }
+
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+        func scheduleFit() {
+            DispatchQueue.main.async { [weak self] in self?.fit() }
+        }
+
+        private func fit() {
+            let size = bounds.size
+            guard let window, size.width > 0, size.height > 0 else { return }
             let current = window.contentRect(forFrameRect: window.frame).size
             guard abs(current.height - size.height) > 0.5 || abs(current.width - size.width) > 0.5 else { return }
             var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
@@ -403,7 +426,6 @@ private struct WindowFitter: NSViewRepresentable {
 /// Plain ObservableObject instead of @State: the Command Line Tools ship without SwiftUI's macro plugin.
 final class PopoverUIState: ObservableObject {
     @Published var showSettings = false
-    @Published var contentSize: CGSize = .zero
     @Published var openAtLogin = SMAppService.mainApp.status == .enabled {
         didSet {
             guard openAtLogin != oldValue else { return }
@@ -413,3 +435,4 @@ final class PopoverUIState: ObservableObject {
         }
     }
 }
+
