@@ -3,6 +3,7 @@ import SwiftUI
 
 /// `ClaudeUsageBar --render-preview out.png` draws the real menu bar label and popover
 /// with made-up sample numbers and saves them as an image (used for the README screenshot).
+/// `--inbox` adds a made-up Agent Inbox (the badge and tab); `--tab needs` opens its Needs you tab.
 /// Nothing is fetched and no personal data is shown.
 enum PreviewRenderer {
     static var isRequested: Bool { CommandLine.arguments.contains("--render-preview") }
@@ -15,7 +16,9 @@ enum PreviewRenderer {
         }
         let out = URL(fileURLWithPath: args[i + 1])
 
-        let host = NSHostingView(rootView: PreviewScene(store: sampleStore()))
+        let inbox = InboxStore(live: false)
+        if args.contains("--inbox") || args.contains("--tab") { inbox.setForPreview(sampleInbox(), live: true) }
+        let host = NSHostingView(rootView: PreviewScene(store: sampleStore(), inbox: inbox))
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
@@ -25,6 +28,26 @@ enum PreviewRenderer {
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: out)
+    }
+
+    /// Two sessions waiting (25 min, 2 h), three working, five done: made up, like the usage numbers.
+    private static func sampleInbox() -> InboxStatus {
+        let now = Date().timeIntervalSince1970 * 1000
+        let min = 60_000.0
+        func row(_ id: String, _ name: String, ago: Double, detail: String? = nil, project: String? = nil,
+                 surface: String? = nil, open: InboxOpen? = nil) -> InboxRow {
+            InboxRow(id: id, name: name, since: now - ago * min, project: project, surface: surface, detail: detail, open: open)
+        }
+        return InboxStatus(version: 1, at: now, needs: [
+            row("a", "Fix flaky upload test", ago: 25, detail: "Allow npm test?", project: "photo-app", surface: "desktop",
+                open: InboxOpen(kind: "url", value: "claude://claude.ai/epitaxy/local_demo")),
+            row("b", "Restyle settings pane", ago: 125, detail: "Which spacing do you prefer for the rows?", project: "notes-api",
+                surface: "terminal", open: InboxOpen(kind: "copy", value: "claude --resume demo-b")),
+        ], working: [
+            row("w1", "Migrate auth to passkeys", ago: 12, project: "notes-api"),
+            row("w2", "Write usage bar checks", ago: 4, project: "photo-app"),
+            row("w3", "Draft release notes", ago: 2),
+        ], done: 5)
     }
 
     @MainActor private static func sampleStore() -> UsageStore {
@@ -54,11 +77,12 @@ enum PreviewRenderer {
 /// A slice of menu bar with the app's label, and the popover open below it.
 private struct PreviewScene: View {
     let store: UsageStore
+    let inbox: InboxStore
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
             HStack(spacing: 16) {
-                MenuBarLabel(store: store)
+                MenuBarLabel(store: store, inbox: inbox)
                     .padding(.horizontal, 8).padding(.vertical, 2)
                     .background(Capsule().fill(Color.white.opacity(0.2)))
                 Image(systemName: "wifi")
@@ -74,6 +98,7 @@ private struct PreviewScene: View {
 
             PopoverView()
                 .environmentObject(store)
+                .environmentObject(inbox)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
                 .padding(.leading, 150)

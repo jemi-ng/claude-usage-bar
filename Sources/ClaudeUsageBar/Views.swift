@@ -10,23 +10,43 @@ func usageColor(_ pct: Double) -> Color {
 
 struct MenuBarLabel: View {
     @ObservedObject var store: UsageStore
+    @ObservedObject var inbox: InboxStore
     @AppStorage(Prefs.menuBarShows) private var shows = MenuBarShows.session
 
     var body: some View {
+        // No TimelineView here (it hangs the offscreen --render-preview): InboxStore re-reads every 30 s,
+        // which redraws the label, so a wait still turns the dot red on time.
+        label(badge: Self.badge(inbox, now: Date()))
+    }
+
+    @ViewBuilder private func label(badge: Badge?) -> some View {
         let values = store.menuBarPercents(shows)
         let warn = store.problem != nil && values.contains { $0 != nil } ? " ⚠︎" : ""
-        if values.count == 1 {
+        if values.count == 1 && badge == nil {
             HStack(spacing: 4) {
                 Image(nsImage: Self.ringImage(values[0]))
                 Text(Self.percentText(values[0]) + warn)
             }
         } else {
-            // The menu bar only draws one image and one text, so "◔ 42% · ◔ 18%" is drawn as one image.
+            // The menu bar only draws one image and one text, and won't colour text, so "◔ 42% · ◔ 18%"
+            // and the "● 2" badge are drawn as one image.
             HStack(spacing: 0) {
-                Image(nsImage: Self.pairedImage(values))
+                Image(nsImage: Self.pairedImage(values, badge: badge))
                 if !warn.isEmpty { Text(warn) }
             }
         }
+    }
+
+    /// How many sessions need you and the colour of the longest wait; nil hides the badge.
+    struct Badge: Equatable {
+        let count: Int
+        let tone: WaitTone
+    }
+
+    /// Only a live inbox shows a badge: a stale count would claim things need you that may not.
+    static func badge(_ inbox: InboxStore, now: Date) -> Badge? {
+        guard inbox.isLive, let s = inbox.status, let tone = Inbox.longestTone(s, now: now) else { return nil }
+        return Badge(count: s.needs.count, tone: tone)
     }
 
     private static func percentText(_ v: Double?) -> String {
@@ -42,14 +62,18 @@ struct MenuBarLabel: View {
         return img
     }
 
-    /// Ring + % for each value, joined by " · ". Text uses the menu bar's own label color.
-    private static func pairedImage(_ values: [Double?]) -> NSImage {
+    /// Ring + % for each value, joined by " · ", then the badge's dot and count. Text uses the menu bar's
+    /// own label color.
+    private static func pairedImage(_ values: [Double?], badge: Badge? = nil) -> NSImage {
         let ring: CGFloat = 16, height: CGFloat = 18, ringGap: CGFloat = 4
+        let dot: CGFloat = 6, badgeGap: CGFloat = 6, dotGap: CGFloat = 3
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.menuBarFont(ofSize: 0)]
         let parts = values.map { NSAttributedString(string: percentText($0), attributes: attrs) }
         let sep = NSAttributedString(string: " · ", attributes: attrs)
+        let count = badge.map { NSAttributedString(string: "\($0.count)", attributes: attrs) }
+        let badgeWidth = count.map { badgeGap + dot + dotGap + ceil($0.size().width) } ?? 0
         let width = parts.reduce(0) { $0 + ring + ringGap + ceil($1.size().width) }
-            + CGFloat(parts.count - 1) * ceil(sep.size().width)
+            + CGFloat(parts.count - 1) * ceil(sep.size().width) + badgeWidth
         let img = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
             let colored: (NSAttributedString) -> NSAttributedString = {
                 let m = NSMutableAttributedString(attributedString: $0)
@@ -69,10 +93,26 @@ struct MenuBarLabel: View {
                 t.draw(at: NSPoint(x: x, y: (height - t.size().height) / 2))
                 x += ceil(part.size().width)
             }
+            if let badge, let count {
+                x += badgeGap
+                badgeColor(badge.tone).setFill()
+                NSBezierPath(ovalIn: NSRect(x: x, y: (height - dot) / 2, width: dot, height: dot)).fill()
+                x += dot + dotGap
+                let t = colored(count)
+                t.draw(at: NSPoint(x: x, y: (height - t.size().height) / 2))
+            }
             return true
         }
         img.isTemplate = false
         return img
+    }
+
+    /// The inbox's own colours: amber needs you, red is a long wait.
+    static func badgeColor(_ tone: WaitTone) -> NSColor {
+        switch tone {
+        case .amber: return NSColor(srgbRed: 0xd9 / 255, green: 0x77 / 255, blue: 0x06 / 255, alpha: 1)
+        case .red: return NSColor(srgbRed: 0xdc / 255, green: 0x26 / 255, blue: 0x26 / 255, alpha: 1)
+        }
     }
 
     private static func drawRing(_ pct: Double?, in r: NSRect) {

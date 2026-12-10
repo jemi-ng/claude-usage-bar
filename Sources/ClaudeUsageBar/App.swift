@@ -19,7 +19,7 @@ struct ClaudeUsageBarApp: App {
         MenuBarExtra {
             PopoverView().environmentObject(store).environmentObject(inbox)
         } label: {
-            MenuBarLabel(store: store)
+            MenuBarLabel(store: store, inbox: inbox)
         }
         .menuBarExtraStyle(.window)
     }
