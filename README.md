@@ -20,6 +20,9 @@ claude.ai → Settings → Usage, without opening a browser.
   used at least 50% of resets. Each can be turned off.
 - **Login help:** if your Claude Code login is missing or expired, **Refresh** opens Terminal
   to log in, then updates by itself once you're done.
+- **Agents (optional):** with the Agent Inbox Claude Code plugin installed, a `● 2` badge
+  next to the ring says how many Claude Code sessions are waiting on you, and an **Agents**
+  tab lists them. See [Agent Inbox](#agent-inbox-optional).
 
 It's a native SwiftUI app with no third-party dependencies, and the app is under 1 MB.
 
@@ -66,6 +69,30 @@ Other commands:
 ./build.sh --help        # show these options
 ```
 
+## Agent Inbox (optional)
+
+<p align="center"><img src="docs/needs-you.png" width="520" alt="Menu bar showing 42% and a red dot with 2, with the Agents tab open: two waiting sessions with their questions and wait times, then three working"></p>
+
+If you use the [**Agent Inbox**](https://github.com/jemi-ng/parallel-agent-overview) Claude Code
+plugin, the app also shows which Claude Code sessions are waiting on you, so you don't have to
+open a chat to check. Install it with
+`claude plugin install agent-inbox --marketplace jemi-ng/parallel-agent-overview`.
+
+- **Badge:** while something waits, the menu bar shows `● 2` after the %. The dot is amber, and
+  red once a session has waited 30 minutes or more. With nothing waiting, the label is unchanged.
+- **Agents tab:** each waiting session with its question or permission prompt, its project,
+  where it runs and how long it has waited, then what's still working. The popover opens on this
+  tab while something waits.
+- **Click a session:** a Claude desktop chat opens in Claude. Other sessions have no link, so the
+  app copies `claude --resume <id>` for you to paste in Terminal.
+- **Claude closed:** the inbox only updates while a Claude Code session runs. When its file is
+  over a minute old, the tab shows the last list greyed out, marked "as of 10:42 · Claude isn't
+  running", and the badge goes away.
+
+The plugin writes `~/.claude/agent-inbox/status.json`, and this app only reads it. Without the
+plugin there's no file, so there's no tab and no badge. The app sends no notifications for
+waiting sessions, because the plugin already does.
+
 ## How it works
 
 ### Where the numbers come from
@@ -109,6 +136,9 @@ automatically after **14 days** (`retentionDays` in `Support.swift`).
 
 Settings (alert toggles) live in `defaults read local.claude-usage-bar`.
 
+The app also reads, but never writes, `~/.claude/agent-inbox/status.json` from the Agent Inbox
+plugin (see above).
+
 ## Code layout
 
 ```
@@ -118,6 +148,9 @@ build.sh                 Builds the .app bundle by hand, ad-hoc signs it, instal
 Sources/ClaudeUsageBar/
   App.swift              @main app: MenuBarExtra, notification setup, open-at-login on first run
   UsageStore.swift       Central state (ObservableObject): refresh loop, timer, wake, login flow
+  InboxStore.swift       Agent Inbox state: watches ~/.claude/agent-inbox for the status file
+  Inbox.swift            Parses the status file; wait ages and colours (pure, checked)
+  InboxViews.swift       The Agents tab
   UsageClient.swift      Reads the Claude Code login, calls the usage API, opens login in Terminal
   History.swift          Saved readings → 7-day "% of weekly limit used each day" bars
   ModelStats.swift       Incremental, de-duplicated scan of Claude Code logs → tokens per model
@@ -126,8 +159,8 @@ Sources/ClaudeUsageBar/
   PreviewRenderer.swift  --render-preview: draws the UI with sample data into a PNG (README image)
   Support.swift          File paths, retention, date and number formatting
 Checks/
-  main.swift             Plain checks for the daily-usage calculation (run ./Checks/run.sh)
-  run.sh                 Compiles History.swift + Support.swift with the checks and runs them
+  main.swift             Plain checks for the daily-usage calculation and the inbox file (run ./Checks/run.sh)
+  run.sh                 Compiles History.swift, Support.swift and Inbox.swift with the checks and runs them
 ```
 
 Design notes:
@@ -179,7 +212,11 @@ only, nothing is fetched):
 
 ```bash
 swift build -c release && .build/release/ClaudeUsageBar --render-preview docs/screenshot.png
-``` You can see the login card by running `claude` and typing
+swift build -c release && .build/release/ClaudeUsageBar --render-preview docs/needs-you.png --inbox
+```
+
+Add `--tab usage` or `--tab needs` to pick the tab, or `--stale` to see the inbox as it looks
+while Claude isn't running. You can see the login card by running `claude` and typing
 `/logout`.
 
 ## License

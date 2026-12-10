@@ -7,7 +7,8 @@ the app, see the [README](README.md).
 
 Claude Usage Bar is a single-process SwiftUI menu bar app with no server and no third-party
 dependencies. It pulls numbers from two places, keeps a little history on disk, and draws
-them in the menu bar and a popover.
+them in the menu bar and a popover. If the Agent Inbox Claude Code plugin is installed, it
+also reads that plugin's status file and shows which sessions are waiting on you.
 
 ```mermaid
 flowchart LR
@@ -22,6 +23,9 @@ flowchart LR
     US --> V["Views<br/>menu bar ring + popover"]
     H -->|7-day trend| US
     N --> NC[(macOS notifications)]
+    AI["Agent Inbox plugin<br/>(inside Claude Code)"] -->|writes| SF[("~/.claude/agent-inbox<br/>status.json")]
+    SF -->|folder watch| IS[InboxStore]
+    IS --> V
 ```
 
 | Piece | File | Job |
@@ -32,10 +36,13 @@ flowchart LR
 | `ModelStats` | `ModelStats.swift` | Counts tokens per model from Claude Code's local logs |
 | `History` | `History.swift` | Saves one reading per refresh and turns them into the 7-day trend: % of the weekly limit used each day, crediting each rise to the day it happened |
 | `Notifier` | `Notifier.swift` | 80% / 95% alerts and the "busy window has reset" notice. Also holds settings keys |
-| Views | `Views.swift` | Menu bar label, popover, settings |
+| `InboxStore` | `InboxStore.swift` | Watches `~/.claude/agent-inbox` and publishes the Agent Inbox status, whether it's live, and whether there's a file at all |
+| `Inbox` | `Inbox.swift` | Parses the status file; liveness, wait ages and amber/red tone. Pure, so `Checks/` covers it |
+| Views | `Views.swift` | Menu bar label (with the needs-you badge), popover with its Usage / Agents switch, settings |
+| Inbox views | `InboxViews.swift` | The Agents tab: waiting sessions, what's working, opening or copying a session |
 | `PreviewRenderer` | `PreviewRenderer.swift` | `--render-preview`: draws the UI with sample data to a PNG |
 | Support | `Support.swift` | File paths, retention, date and number formatting |
-| Checks | `Checks/` | Plain checks for the daily trend calculation, run with `./Checks/run.sh` |
+| Checks | `Checks/` | Plain checks for the daily trend calculation and the inbox file, run with `./Checks/run.sh` |
 
 ## How a refresh flows
 
@@ -54,6 +61,27 @@ A refresh runs every 5 minutes, 8 seconds after the Mac wakes, and when you clic
    log file.
 5. **Publish.** `UsageStore` updates its `@Published` properties on the main actor, and
    SwiftUI redraws.
+
+## How the inbox updates
+
+The Agent Inbox plugin's leader session writes `status.json` after a poll whenever it changed,
+and otherwise on the first poll at least 20 seconds after the last write: about every 30 seconds
+when no inbox pane is open, since it then polls every 15. It writes a temp file and renames it into place, so the file is
+never seen half written.
+
+1. **Watch.** `InboxStore` watches the `agent-inbox` folder with a `DispatchSource`. A rename
+   changes the folder, so every write shows up. Until the folder exists, it watches `~/.claude`
+   for it to appear, and if the folder is deleted it goes back to that.
+2. **Read.** Events are debounced by 200 ms, then the file is read and parsed. A file that
+   won't parse keeps the last good status. A missing file, or one of a version this app doesn't
+   know, clears it, and the Agents switch disappears.
+3. **Liveness.** A 30-second timer re-reads and recomputes `isLive` (`at` within 60 s of now).
+   No writes means Claude Code isn't running, so within about a minute and a half of Claude
+   quitting the badge hides and the tab greys out. The
+   same timer redraws the label, so a wait turns the dot red on time.
+4. **Draw.** The label draws `● N` into its image while the inbox is live and something waits.
+   Each time the popover becomes key it picks the Agents tab if something waits, else Usage.
+   The tab shows no count; the badge already does.
 
 ## Login flow
 
@@ -79,10 +107,20 @@ Everything lives in `~/Library/Application Support/ClaudeUsageBar/` and is prune
 
 Settings live in `UserDefaults` (`local.claude-usage-bar`). The token is never written anywhere.
 
+One file outside that folder is read but never written:
+
+| File | Written by | Holds |
+|---|---|---|
+| `~/.claude/agent-inbox/status.json` | The Agent Inbox plugin | Sessions that need you (name, question, project, where it runs, since when, how to open it), working sessions, the done count, and `at`, when it was written |
+
 ## Design decisions
 
-- **One state object.** Every view reads `UsageStore`. Nothing else is shared, which keeps
-  refresh ordering easy to reason about.
+- **Two state objects.** Usage views read `UsageStore`; the inbox badge and tab read
+  `InboxStore`. They're separate because the inbox updates within a second of its file
+  changing, while usage refreshes every 5 minutes, and neither depends on the other.
+- **The inbox logic lives in the plugin.** The app never decides what "needs you" means. It
+  shows the plugin's list in the plugin's order, so the menu bar and the inbox can't disagree.
+  It also sends no notifications for waiting sessions, because the plugin already does.
 - **Incremental, de-duplicated log scan.** Logs can be hundreds of MB. `ModelStats` remembers
   a byte offset per file, reads new data in 4 MB chunks, and counts each reply once by message
   ID, even if it shows up in several files. Cached re-reads are excluded so totals reflect new
@@ -93,7 +131,9 @@ Settings live in `UserDefaults` (`local.claude-usage-bar`). The token is never w
   the Command Line Tools lack SwiftUI's macro plugin. Small `ObservableObject` classes stand in.
   `build.sh` assembles the `.app` bundle by hand and ad-hoc signs it.
 - **Menu bar label is a drawn image.** A `MenuBarExtra` label only shows one image and one
-  text, so the "both" setting draws both rings and both percentages into a single `NSImage`.
+  text, and won't colour the text, so the "both" setting and the needs-you badge draw rings,
+  percentages, the coloured dot and the count into a single `NSImage`. The label has no
+  `TimelineView` of its own, because one hangs the offscreen `--render-preview`.
 - **Popover sizing.** SwiftUI's menu bar window grows with its content but never shrinks,
   and restores that stale size when it reopens. A small `WindowFitter` view behind the content
   measures itself and resizes the window, keeping the top edge under the menu bar.
@@ -105,6 +145,9 @@ Settings live in `UserDefaults` (`local.claude-usage-bar`). The token is never w
 - Token counts cover Claude Code on this Mac only. The session and weekly percentages cover
   every surface, because they come from the API.
 - History only exists for the times the app was running and refreshing.
+- The inbox is only as fresh as the plugin: it updates only while a Claude Code session runs,
+  and only on this Mac. A session other than a Claude desktop chat can't be opened directly, so
+  clicking it copies `claude --resume <id>`.
 
 ## Where to start when changing things
 
@@ -116,3 +159,5 @@ Settings live in `UserDefaults` (`local.claude-usage-bar`). The token is never w
 | Change the popover look | `Views.swift`, then regenerate `docs/screenshot.png` with `--render-preview` |
 | Change what's saved | `AppPaths` in `Support.swift` and the owner in the table above |
 | Change how the trend is counted | `History.dailyUsage`, then add a case to `Checks/main.swift` |
+| Change what the inbox shows | What's in the file: the Agent Inbox plugin. How it's drawn: `InboxViews.swift`, the badge in `MenuBarLabel` |
+| Change inbox liveness or colours | `Inbox` in `Inbox.swift`, then `Checks/main.swift` |

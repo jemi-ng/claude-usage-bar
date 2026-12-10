@@ -12,6 +12,11 @@ enum AppPaths {
     static let modelStats = dir.appendingPathComponent("model-stats.json")
     static let claudeProjects = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".claude/projects", isDirectory: true)
+    static let claudeDir = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".claude", isDirectory: true)
+    /// Written by the Agent Inbox mod, never by this app; the folder is left for the mod to create.
+    static let inboxDir = claudeDir.appendingPathComponent("agent-inbox", isDirectory: true)
+    static let inboxStatus = inboxDir.appendingPathComponent("status.json")
 }
 
 /// How long readings and model totals are kept.

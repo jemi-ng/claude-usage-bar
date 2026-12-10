@@ -3,5 +3,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="$(mktemp -d)/checks"
-swiftc -o "$out" Sources/ClaudeUsageBar/History.swift Sources/ClaudeUsageBar/Support.swift Checks/main.swift
+swiftc -o "$out" Sources/ClaudeUsageBar/History.swift Sources/ClaudeUsageBar/Support.swift Sources/ClaudeUsageBar/Inbox.swift Checks/main.swift
 "$out"
