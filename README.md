@@ -145,6 +145,7 @@ Design notes:
   instead.
 
 To work on it, open `Package.swift` in Xcode, or edit the files and run `./build.sh --install`.
+For how the parts fit together, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Troubleshooting
 
