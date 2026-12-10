@@ -274,30 +274,33 @@ struct TrendView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Daily peak").font(.system(size: 12))
+                Text("Daily usage").font(.system(size: 12))
                 Spacer()
-                Text("highest session % · last 7 days").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("% of weekly limit · last 7 days").font(.system(size: 11)).foregroundStyle(.secondary)
             }
+            let scale = max(1, days.compactMap(\.used).max() ?? 0)  // busiest day fills the height
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(days) { d in
                     VStack(spacing: 3) {
-                        Text(d.peak.map { "\(Int($0.rounded()))%" } ?? " ")
+                        Text(d.used.map { "\(Int($0.rounded()))%" } ?? " ")
                             .font(.system(size: 9)).monospacedDigit()
                             .foregroundStyle(d.isToday ? .primary : .secondary)
                         GeometryReader { g in
                             VStack {
                                 Spacer(minLength: 0)
-                                if let p = d.peak {
+                                if let u = d.used {
                                     RoundedRectangle(cornerRadius: 3)
-                                        .fill(trendColor(p))
-                                        .frame(height: max(3, g.size.height * min(1, p / 100)))
+                                        .fill(trendColor(d.peak ?? 0))
+                                        .frame(height: max(3, g.size.height * min(1, u / scale)))
                                 } else {
                                     Capsule().fill(Color.primary.opacity(0.1)).frame(height: 3)
                                 }
                             }
                         }
                         .frame(height: 40)
-                        .help(d.peak.map { "Highest that day: \(Int($0.rounded()))%" } ?? "No readings")
+                        .help(d.used.map { u in
+                            "Used \(Int(u.rounded()))% of your weekly limit. Highest session: \(Int((d.peak ?? 0).rounded()))%"
+                        } ?? "No readings")
                         Text(d.label)
                             .font(.system(size: 9, weight: d.isToday ? .semibold : .regular))
                             .foregroundStyle(d.isToday ? .primary : .secondary)
@@ -305,14 +308,15 @@ struct TrendView: View {
                     }
                 }
             }
-            if days.allSatisfy({ $0.peak == nil || $0.isToday }) {
+            if days.allSatisfy({ $0.used == nil || $0.isToday }) {
                 Text("Fills in as the app records readings.").font(.system(size: 10)).foregroundStyle(.tertiary)
             }
         }
     }
 }
 
-/// Grey for an ordinary day, orange when it came close, red only when the limit was hit.
+/// Coloured by the day's highest reading: grey for an ordinary day, orange when a session
+/// came close, red only when one hit the limit.
 /// Today follows the same rule; its label is bold instead of a different colour.
 private func trendColor(_ peak: Double) -> Color {
     peak >= 99.5 ? .red : peak >= 75 ? .orange : Color.primary.opacity(0.3)
