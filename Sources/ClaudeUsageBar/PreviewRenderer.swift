@@ -3,7 +3,8 @@ import SwiftUI
 
 /// `ClaudeUsageBar --render-preview out.png` draws the real menu bar label and popover
 /// with made-up sample numbers and saves them as an image (used for the README screenshot).
-/// `--inbox` adds a made-up Agent Inbox (the badge and tab); `--tab needs` opens its Needs you tab.
+/// `--inbox` adds a made-up Agent Inbox (the badge and tabs); `--tab usage|agents` picks the tab drawn;
+/// `--stale` draws that inbox as it looks while Claude isn't running.
 /// Nothing is fetched and no personal data is shown.
 enum PreviewRenderer {
     static var isRequested: Bool { CommandLine.arguments.contains("--render-preview") }
@@ -17,8 +18,13 @@ enum PreviewRenderer {
         let out = URL(fileURLWithPath: args[i + 1])
 
         let inbox = InboxStore(live: false)
-        if args.contains("--inbox") || args.contains("--tab") { inbox.setForPreview(sampleInbox(), live: true) }
-        let host = NSHostingView(rootView: PreviewScene(store: sampleStore(), inbox: inbox))
+        if args.contains("--inbox") || args.contains("--tab") || args.contains("--stale") {
+            inbox.setForPreview(sampleInbox(), live: !args.contains("--stale"))
+        }
+        let tab: PopoverTab? = args.firstIndex(of: "--tab").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+            .flatMap { ["usage": PopoverTab.usage, "agents": .agents][$0] }
+            ?? (inbox.hasFile ? .agents : nil)  // what the app opens on while the sample waits
+        let host = NSHostingView(rootView: PreviewScene(store: sampleStore(), inbox: inbox, tab: tab))
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
@@ -78,6 +84,7 @@ enum PreviewRenderer {
 private struct PreviewScene: View {
     let store: UsageStore
     let inbox: InboxStore
+    let tab: PopoverTab?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
@@ -96,7 +103,7 @@ private struct PreviewScene: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
             .background(Color.black.opacity(0.9))
 
-            PopoverView()
+            PopoverView(forcedTab: tab)
                 .environmentObject(store)
                 .environmentObject(inbox)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)))

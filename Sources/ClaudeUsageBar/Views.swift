@@ -140,25 +140,28 @@ struct MenuBarLabel: View {
 
 struct PopoverView: View {
     @EnvironmentObject var store: UsageStore
-    @StateObject private var ui = PopoverUIState()
+    @EnvironmentObject var inbox: InboxStore
+    @StateObject private var ui: PopoverUIState
+    /// Set by `--render-preview` to draw one tab whatever the inbox holds.
+    let forcedTab: PopoverTab?
+
+    init(forcedTab: PopoverTab? = nil) {
+        self.forcedTab = forcedTab
+        // Start on the forced tab so the preview is measured at that tab's height.
+        _ui = StateObject(wrappedValue: PopoverUIState(tab: forcedTab ?? .usage))
+    }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { _ in
+        TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 0) {
-                header
-                if store.needsLogin || store.waitingForLogin {
-                    LoginCard().padding(.top, 10)
-                } else if let p = store.problem {
-                    Text(p)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 8)
+                if inbox.hasFile {
+                    tabPicker.padding(.bottom, 14)
                 }
-                session.padding(.top, 14)
-                weekly.padding(.top, 18)
-                TrendView(days: store.trend).padding(.top, 20)
-                ModelsView().padding(.top, 20)
+                if inbox.hasFile && ui.tab == .agents {
+                    AgentsView(ui: ui, now: context.date)
+                } else {
+                    usage
+                }
                 if ui.showSettings {
                     Divider().padding(.top, 16).padding(.bottom, 12)
                     SettingsView()
@@ -171,6 +174,42 @@ struct PopoverView: View {
             .fixedSize(horizontal: false, vertical: true)
             .background(WindowFitter())
         }
+        .onAppear(perform: pickTab)
+        // The menu bar window stays alive between openings; it becomes key each time it opens.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in pickTab() }
+    }
+
+    /// Opens on Agents while something waits, else on Usage. A switch made while open is kept.
+    private func pickTab() {
+        let waiting = inbox.isLive && !(inbox.status?.needs.isEmpty ?? true)
+        ui.tab = forcedTab ?? (waiting ? .agents : .usage)
+    }
+
+    /// No count on Agents: the badge in the menu bar already says how many wait.
+    private var tabPicker: some View {
+        Picker("", selection: $ui.tab) {
+            Text("Usage").tag(PopoverTab.usage)
+            Text("Agents").tag(PopoverTab.agents)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    @ViewBuilder private var usage: some View {
+        header
+        if store.needsLogin || store.waitingForLogin {
+            LoginCard().padding(.top, 10)
+        } else if let p = store.problem {
+            Text(p)
+                .font(.system(size: 11))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+        }
+        session.padding(.top, 14)
+        weekly.padding(.top, 18)
+        TrendView(days: store.trend).padding(.top, 20)
+        ModelsView().padding(.top, 20)
     }
 
     private var header: some View {
@@ -501,6 +540,11 @@ private struct WindowFitter: NSViewRepresentable {
 /// Plain ObservableObject instead of @State: the Command Line Tools ship without SwiftUI's macro plugin.
 final class PopoverUIState: ObservableObject {
     @Published var showSettings = false
+    @Published var tab: PopoverTab
+    /// The Needs you row whose resume command was just copied, to say so for a moment.
+    @Published var copiedID: String?
+
+    init(tab: PopoverTab = .usage) { self.tab = tab }
     @Published var openAtLogin = SMAppService.mainApp.status == .enabled {
         didSet {
             guard openAtLogin != oldValue else { return }
