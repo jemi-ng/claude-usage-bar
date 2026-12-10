@@ -35,14 +35,14 @@ enum PreviewRenderer {
             session: Limit(percent: 42, resetsAt: now.addingTimeInterval(2 * 3600 + 15 * 60)),
             weekly: Limit(percent: 18, resetsAt: now.addingTimeInterval(3 * 86400 + 5 * 3600)),
             fetchedAt: now)
-        let peaks: [Double?] = [12, 35, nil, 64, 81, 28, 42]
+        let usage: [(used: Double, peak: Double)?] = [(2, 12), (5, 35), nil, (9, 64), (17, 100), (4, 28), (6, 42)]
         let label = DateFormatter()
         label.dateFormat = "EEE"
-        store.trend = peaks.enumerated().map { i, p in
+        store.trend = usage.enumerated().map { i, u in
             let ago = 6 - i
             let day = Dates.daysAgo(ago)
             return DayBar(id: Dates.dayKey(day), label: ago == 0 ? "Today" : label.string(from: day),
-                          peak: p, isToday: ago == 0)
+                          used: u?.used, peak: u?.peak, isToday: ago == 0)
         }
         let tokens = [("Opus 5.5", 412_000), ("Sonnet 5.5", 158_000), ("Haiku 5.5", 61_000)]
         let sum = Double(tokens.map(\.1).reduce(0, +))

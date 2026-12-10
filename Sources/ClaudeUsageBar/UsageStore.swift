@@ -125,7 +125,8 @@ final class UsageStore: ObservableObject {
             self.plan = plan
             self.problem = nil
             self.needsLogin = false
-            history.add(Reading(t: snap.fetchedAt, s: snap.session?.percent, w: snap.weekly?.percent))
+            history.add(Reading(t: snap.fetchedAt, s: snap.session?.percent, w: snap.weekly?.percent,
+                                r: snap.session?.resetsAt, wr: snap.weekly?.resetsAt))
             trend = history.last7Days()
             Notifier.evaluate(snap)
         } catch let e as UsageError {
