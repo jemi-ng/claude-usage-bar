@@ -7,15 +7,17 @@ import UserNotifications
 struct ClaudeUsageBarApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store: UsageStore
+    @StateObject private var inbox: InboxStore
 
     init() {
         Prefs.registerDefaults()
         _store = StateObject(wrappedValue: UsageStore(live: !PreviewRenderer.isRequested))
+        _inbox = StateObject(wrappedValue: InboxStore(live: !PreviewRenderer.isRequested))
     }
 
     var body: some Scene {
         MenuBarExtra {
-            PopoverView().environmentObject(store)
+            PopoverView().environmentObject(store).environmentObject(inbox)
         } label: {
             MenuBarLabel(store: store)
         }
