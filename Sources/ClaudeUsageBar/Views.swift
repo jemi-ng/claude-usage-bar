@@ -115,18 +115,15 @@ struct PopoverView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 8)
                 }
-                session.padding(.top, 12)
-                Divider().padding(.vertical, 12)
-                weekly
-                Divider().padding(.vertical, 12)
-                TrendView(days: store.trend)
-                Divider().padding(.vertical, 12)
-                ModelsView()
+                session.padding(.top, 14)
+                weekly.padding(.top, 18)
+                TrendView(days: store.trend).padding(.top, 20)
+                ModelsView().padding(.top, 20)
                 if ui.showSettings {
-                    Divider().padding(.vertical, 12)
+                    Divider().padding(.top, 16).padding(.bottom, 12)
                     SettingsView()
                 }
-                Divider().padding(.vertical, 10)
+                Divider().padding(.top, 16).padding(.bottom, 10)
                 footer
             }
             .padding(16)
@@ -152,6 +149,7 @@ struct PopoverView: View {
                 }
             }
             .font(.system(size: 11))
+            .monospacedDigit()
             .foregroundStyle(.secondary)
         }
     }
@@ -166,7 +164,8 @@ struct PopoverView: View {
                     .monospacedDigit()
                 Spacer()
                 if let r = s?.resetsAt {
-                    Text("resets in \(Dates.countdown(to: r))").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("resets \(Dates.time(r)) · in \(Dates.countdown(to: r))")
+                        .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
             UsageBar(percent: s?.percent ?? 0, height: 6)
@@ -182,6 +181,7 @@ struct PopoverView: View {
                 Text([w.map { "\(Int($0.percent.rounded()))%" },
                       w?.resetsAt.map { "resets \(Dates.weekdayTime($0))" }].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 11))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             UsageBar(percent: w?.percent ?? 0, height: 4)
@@ -193,13 +193,22 @@ struct PopoverView: View {
             Button { store.refreshOrLogin() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 .help(store.needsLogin ? "Log in to Claude Code, then refresh" : "Refresh now")
             Spacer()
-            Button { ui.showSettings.toggle() } label: { Label("Settings", systemImage: "gearshape") }
-            Spacer()
-            Button {
-                NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!)
-            } label: { Label("Usage page", systemImage: "arrow.up.right.square") }
-            Spacer()
-            Button("Quit") { NSApp.terminate(nil) }
+            HStack(spacing: 14) {
+                Button { ui.showSettings.toggle() } label: {
+                    Image(systemName: ui.showSettings ? "gearshape.fill" : "gearshape")
+                }
+                .help(ui.showSettings ? "Hide settings" : "Settings")
+                .accessibilityLabel("Settings")
+                Button {
+                    NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!)
+                } label: { Image(systemName: "arrow.up.right.square") }
+                .help("Open the usage page on claude.ai")
+                .accessibilityLabel("Usage page")
+                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+                .help("Quit Claude Usage Bar")
+                .accessibilityLabel("Quit")
+            }
+            .font(.system(size: 13))
         }
         .buttonStyle(.plain)
         .font(.system(size: 11))
@@ -265,9 +274,9 @@ struct TrendView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Session usage trend").font(.system(size: 12))
+                Text("Daily peak").font(.system(size: 12))
                 Spacer()
-                Text("highest % each day").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("highest session % · last 7 days").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(days) { d in
@@ -275,22 +284,24 @@ struct TrendView: View {
                         Text(d.peak.map { "\(Int($0.rounded()))%" } ?? " ")
                             .font(.system(size: 9)).monospacedDigit()
                             .foregroundStyle(d.isToday ? .primary : .secondary)
-                        ZStack(alignment: .bottom) {
-                            RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.06))
-                            if let p = d.peak {
-                                GeometryReader { g in
-                                    VStack {
-                                        Spacer(minLength: 0)
-                                        RoundedRectangle(cornerRadius: 3)
-                                            .fill(d.isToday ? Color.accentColor : usageColor(p).opacity(0.75))
-                                            .frame(height: max(3, g.size.height * min(1, p / 100)))
-                                    }
+                        GeometryReader { g in
+                            VStack {
+                                Spacer(minLength: 0)
+                                if let p = d.peak {
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .fill(trendColor(p))
+                                        .frame(height: max(3, g.size.height * min(1, p / 100)))
+                                } else {
+                                    Capsule().fill(Color.primary.opacity(0.1)).frame(height: 3)
                                 }
                             }
                         }
                         .frame(height: 40)
                         .help(d.peak.map { "Highest that day: \(Int($0.rounded()))%" } ?? "No readings")
-                        Text(d.label).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(d.label)
+                            .font(.system(size: 9, weight: d.isToday ? .semibold : .regular))
+                            .foregroundStyle(d.isToday ? .primary : .secondary)
+                            .lineLimit(1)
                     }
                 }
             }
@@ -299,6 +310,12 @@ struct TrendView: View {
             }
         }
     }
+}
+
+/// Grey for an ordinary day, orange when it came close, red only when the limit was hit.
+/// Today follows the same rule; its label is bold instead of a different colour.
+private func trendColor(_ peak: Double) -> Color {
+    peak >= 99.5 ? .red : peak >= 75 ? .orange : Color.primary.opacity(0.3)
 }
 
 struct ModelsView: View {
