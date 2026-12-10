@@ -372,22 +372,36 @@ struct SettingsView: View {
     @StateObject private var ui = PopoverUIState()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Picker("Menu bar shows", selection: $menuBarShows) {
-                ForEach(MenuBarShows.allCases) { Text($0.label).tag($0) }
+        VStack(alignment: .leading, spacing: 8) {
+            row("Menu bar shows") {
+                Picker("Menu bar shows", selection: $menuBarShows) {
+                    ForEach(MenuBarShows.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
             }
-            .pickerStyle(.menu)
-            .controlSize(.small)
-            .fixedSize()
-            Toggle("Alert at 80%", isOn: $alert80)
-            Toggle("Alert at 95%", isOn: $alert95)
-            Toggle("Alert when a busy 5-hour window resets", isOn: $alertReset)
-                .help("Only for windows where you used \(Int(busyWindowPercent))% or more")
-            Toggle("Open at login", isOn: $ui.openAtLogin)
+            row("Alert at 80%") { Toggle("Alert at 80%", isOn: $alert80).labelsHidden() }
+            row("Alert at 95%") { Toggle("Alert at 95%", isOn: $alert95).labelsHidden() }
+            row("Alert when a busy 5-hour window resets") {
+                Toggle("Alert when a busy 5-hour window resets", isOn: $alertReset).labelsHidden()
+            }
+            .help("Only for windows where you used \(Int(busyWindowPercent))% or more")
+            row("Open at login") { Toggle("Open at login", isOn: $ui.openAtLogin).labelsHidden() }
         }
         .toggleStyle(.switch)
         .controlSize(.mini)
         .font(.system(size: 11))
+    }
+
+    /// Label on the left, control in a shared right-hand column.
+    private func row<Control: View>(_ label: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack {
+            Text(label)
+            Spacer(minLength: 12)
+            control()
+        }
     }
 }
 
