@@ -14,7 +14,8 @@ claude.ai → Settings → Usage, without opening a browser.
 - **Menu bar:** a ring gauge and your current session %. It turns green, then orange at 75%,
   then red at 90%. In **Settings** you can show the weekly %, both, or whichever is higher.
 - **Popover:** your current session % with a reset countdown, the weekly %, a 7-day trend
-  (the highest session % each day), and token use by model from Claude Code on this Mac.
+  (how much of your weekly limit each day used, coloured red on days a session hit its
+  limit), and token use by model from Claude Code on this Mac.
 - **Alerts:** a notification at 80% and 95% of either limit, and one when a 5-hour window you
   used at least 50% of resets. Each can be turned off.
 - **Login help:** if your Claude Code login is missing or expired, **Refresh** opens Terminal
@@ -103,7 +104,7 @@ automatically after **14 days** (`retentionDays` in `Support.swift`).
 | File | Contents |
 |---|---|
 | `last-usage.json` | Last API response, shown instantly at launch and when offline |
-| `readings.json` | Timestamped session/weekly % for the trend chart |
+| `readings.json` | Timestamped session/weekly % and reset times, for the trend chart |
 | `model-stats.json` | Daily tokens per model, read positions in each log, and counted message IDs |
 
 Settings (alert toggles) live in `defaults read local.claude-usage-bar`.
@@ -118,12 +119,15 @@ Sources/ClaudeUsageBar/
   App.swift              @main app: MenuBarExtra, notification setup, open-at-login on first run
   UsageStore.swift       Central state (ObservableObject): refresh loop, timer, wake, login flow
   UsageClient.swift      Reads the Claude Code login, calls the usage API, opens login in Terminal
-  History.swift          Saved readings → 7-day "highest % each day" bars
+  History.swift          Saved readings → 7-day "% of weekly limit used each day" bars
   ModelStats.swift       Incremental, de-duplicated scan of Claude Code logs → tokens per model
   Notifier.swift         80% / 95% alerts (once per window) and the "window reset" notice
   Views.swift            Menu bar ring + popover UI (session, weekly, trend, models, settings)
   PreviewRenderer.swift  --render-preview: draws the UI with sample data into a PNG (README image)
   Support.swift          File paths, retention, date and number formatting
+Checks/
+  main.swift             Plain checks for the daily-usage calculation (run ./Checks/run.sh)
+  run.sh                 Compiles History.swift + Support.swift with the checks and runs them
 ```
 
 Design notes:
@@ -167,8 +171,8 @@ To work on it, open `Package.swift` in Xcode, or edit the files and run `./build
 ## Contributing
 
 Bug reports and pull requests are welcome through this repository's Issues and Pull requests
-tabs. There are no automated tests yet. Before opening a pull request, run
-`./build.sh --install` and check the popover by hand: the session, weekly, trend and model
+tabs. Run `./Checks/run.sh` to check the trend calculation. It's a few plain checks, since
+XCTest needs full Xcode. Before opening a pull request, also run `./build.sh --install` and check the popover by hand: the session, weekly, trend and model
 sections, plus the login card. If you change the UI, refresh the README screenshot (sample data
 only, nothing is fetched):
 
