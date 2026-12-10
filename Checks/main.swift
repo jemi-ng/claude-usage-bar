@@ -52,5 +52,59 @@ let wobble = [
 ]
 expect(History.dailyUsage(wobble)[Dates.dayKey(at(12, 12))]?.used, 25, "A tiny dip is not a reset")
 
+// MARK: - Agent Inbox status file
+
+func expectEq<T: Equatable>(_ got: T, _ want: T, _ what: String) {
+    let ok = got == want
+    print(ok ? "PASS" : "FAIL", what, "got", "\(got)", "want", "\(want)")
+    if !ok { failures += 1 }
+}
+
+let inboxNow = Date(timeIntervalSince1970: 1_796_912_000)
+let nowMs = inboxNow.timeIntervalSince1970 * 1000
+func inboxJSON(at: Double, version: Int = 1) -> Data {
+    Data("""
+    {"version": \(version), "at": \(at),
+     "needs": [
+       {"id": "a", "name": "Fix flaky upload test", "detail": "Allow npm test?", "since": \(nowMs - 25 * 60_000),
+        "project": "photo-app", "surface": "desktop", "open": {"kind": "url", "value": "claude://claude.ai/epitaxy/local_a"}},
+       {"id": "b", "name": "Restyle settings", "since": \(nowMs - 45 * 60_000), "open": {"kind": "copy", "value": "claude --resume b"}}
+     ],
+     "working": [{"id": "w", "name": "Migrate auth", "since": \(nowMs - 12 * 60_000)}],
+     "done": 5}
+    """.utf8)
+}
+
+let good = Inbox.parse(inboxJSON(at: nowMs))
+expectEq(good?.needs.count, 2, "parse reads every needs row")
+expectEq(good?.working.count, 1, "parse reads working rows")
+expectEq(good?.done, 5, "parse reads the done count")
+expectEq(good?.needs[1].detail, nil, "a row without detail decodes")
+expectEq(good?.needs[0].open?.kind, "url", "a row keeps how to open it")
+expectEq(Inbox.parse(inboxJSON(at: nowMs, version: 2)) == nil, true, "an unknown version reads as no inbox")
+expectEq(Inbox.parse(Data("{\"version\": 1, \"at\": ".utf8)) == nil, true, "a part-written file reads as nothing")
+
+expectEq(Inbox.read(inboxJSON(at: nowMs)).status?.done, 5, "read gives a good v1 file's status")
+expectEq(Inbox.read(inboxJSON(at: nowMs, version: 2)), .unsupported, "a newer version is unsupported, not malformed")
+expectEq(Inbox.read(Data("{\"version\": 1, \"at\": ".utf8)), .malformed, "a part-written file is malformed")
+expectEq(Inbox.read(Data("not json".utf8)), .malformed, "junk is malformed")
+
+func status(at: Double) -> InboxStatus { Inbox.parse(inboxJSON(at: at))! }
+expectEq(Inbox.isLive(status(at: nowMs - 59_000), now: inboxNow), true, "59 s old is live")
+expectEq(Inbox.isLive(status(at: nowMs - 61_000), now: inboxNow), false, "61 s old is stale")
+expectEq(Inbox.isLive(status(at: nowMs - 86_400_000), now: inboxNow), false, "yesterday's file with sessions waiting is not live")
+expectEq(Inbox.isLive(status(at: nowMs + 120_000), now: inboxNow), false, "a file dated 2 min ahead is not live")
+
+func sinceAgo(_ seconds: Double) -> Double { nowMs - seconds * 1000 }
+expectEq(Inbox.tone(since: sinceAgo(29 * 60), now: inboxNow), .amber, "29 min waits amber")
+expectEq(Inbox.tone(since: sinceAgo(30 * 60), now: inboxNow), .red, "30 min waits red")
+expectEq(Inbox.age(since: sinceAgo(30), now: inboxNow), "1 min", "under a minute reads 1 min")
+expectEq(Inbox.age(since: sinceAgo(25 * 60), now: inboxNow), "25 min", "25 min")
+expectEq(Inbox.age(since: sinceAgo(125 * 60), now: inboxNow), "2 h", "125 min reads 2 h")
+expectEq(Inbox.age(since: sinceAgo(50 * 3600), now: inboxNow), "2 d", "50 h reads 2 d")
+expectEq(Inbox.longestTone(good!, now: inboxNow), .red, "the longest wait sets the badge tone")
+let empty = Inbox.parse(Data("{\"version\": 1, \"at\": \(nowMs), \"needs\": [], \"working\": [], \"done\": 0}".utf8))!
+expectEq(Inbox.longestTone(empty, now: inboxNow), nil, "nothing waiting has no tone")
+
 print(failures == 0 ? "All checks passed" : "\(failures) check(s) failed")
 exit(failures == 0 ? 0 : 1)
